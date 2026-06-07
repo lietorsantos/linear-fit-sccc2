@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Linear Regression Tool</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+:root{
+  --bg:#ffffff; --text:#000000; --table:#ffffff;
+  --border:#cccccc; --button:#f0f0f0;
+}
+.dark{
+  --bg:#121212; --text:#e0e0e0; --table:#1f1f1f;
+  --border:#555555; --button:#2d2d2d;
+}
+body{
+  font-family:Arial,sans-serif; margin:20px;
+  background:var(--bg); color:var(--text);
+}
+table{border-collapse:collapse;background:var(--table);margin:10px 0 15px 0}
+td,th{border:1px solid var(--border);padding:6px}
+input[type=number]{width:100px}
+input[type=text]{width:140px}
+button{
+  padding:8px 12px;margin:4px;background:var(--button);
+  border:1px solid var(--border);cursor:pointer;
+}
+#plot{width:100%;height:600px}
+#results{margin:15px 0;line-height:1.8}
+</style>
+</head>
+<body>
+
+<h2>Linear Regression Tool</h2>
+
+<div>
+<label>X Axis:</label>
+<input id="xLabel" type="text" value="X">
+
+<label style="margin-left:15px">Y Axis:</label>
+<input id="yLabel" type="text" value="Y">
+
+<button onclick="toggleDarkMode()">Dark Mode</button>
+</div>
+
+<div style="margin-top:10px">
+<input type="file" id="csvFile" accept=".csv">
+<button onclick="addRow()">Add Row</button>
+<button onclick="fitData()">Perform Linear Fit</button>
+<button onclick="downloadPlot()">Download PNG</button>
+</div>
+
+<table id="dataTable">
+<tr><th>X</th><th>Y</th></tr>
+<tr><td><input type="number" step="any"></td><td><input type="number" step="any"></td></tr>
+<tr><td><input type="number" step="any"></td><td><input type="number" step="any"></td></tr>
+<tr><td><input type="number" step="any"></td><td><input type="number" step="any"></td></tr>
+</table>
+
+<div id="results"></div>
+<div id="plot"></div>
+
+<script>
+document.getElementById("csvFile").addEventListener("change", loadCSV);
+
+function addRow(){
+  const row=document.getElementById("dataTable").insertRow();
+  row.insertCell(0).innerHTML='<input type="number" step="any">';
+  row.insertCell(1).innerHTML='<input type="number" step="any">';
+}
+
+function loadCSV(event){
+  const file=event.target.files[0];
+  if(!file) return;
+
+  const reader=new FileReader();
+  reader.onload=function(e){
+    const rows=e.target.result.trim().split(/\r?\n/);
+    const table=document.getElementById("dataTable");
+
+    while(table.rows.length>1) table.deleteRow(1);
+
+    rows.forEach(r=>{
+      const c=r.split(",");
+      if(c.length<2) return;
+      const tr=table.insertRow();
+      tr.insertCell(0).innerHTML=`<input type="number" step="any" value="${c[0].trim()}">`;
+      tr.insertCell(1).innerHTML=`<input type="number" step="any" value="${c[1].trim()}">`;
+    });
+  };
+  reader.readAsText(file);
+}
+
+function fitData(){
+
+  const table=document.getElementById("dataTable");
+  let x=[], y=[];
+
+  for(let i=1;i<table.rows.length;i++){
+    const xv=parseFloat(table.rows[i].cells[0].querySelector("input").value);
+    const yv=parseFloat(table.rows[i].cells[1].querySelector("input").value);
+    if(!isNaN(xv) && !isNaN(yv)){ x.push(xv); y.push(yv); }
+  }
+
+  if(x.length<3){
+    alert("Please enter at least three valid data points.");
+    return;
+  }
+
+  const n=x.length;
+
+  let sumX=0,sumY=0,sumXY=0,sumXX=0;
+
+  for(let i=0;i<n;i++){
+    sumX+=x[i];
+    sumY+=y[i];
+    sumXY+=x[i]*y[i];
+    sumXX+=x[i]*x[i];
+  }
+
+  const slope=(n*sumXY-sumX*sumY)/(n*sumXX-sumX*sumX);
+  const intercept=(sumY-slope*sumX)/n;
+
+  const yFit=x.map(v=>slope*v+intercept);
+
+  const meanX=sumX/n;
+  const meanY=sumY/n;
+
+  let ssRes=0, ssTot=0, Sxx=0;
+
+  for(let i=0;i<n;i++){
+    ssRes+=(y[i]-yFit[i])**2;
+    ssTot+=(y[i]-meanY)**2;
+    Sxx+=(x[i]-meanX)**2;
+  }
+
+  const r2=1-ssRes/ssTot;
+  const variance=ssRes/(n-2);
+  const slopeError=Math.sqrt(variance/Sxx);
+  const interceptError=Math.sqrt(
+      variance*(1/n + meanX*meanX/Sxx)
+  );
+
+  document.getElementById("results").innerHTML=`
+    <b>Slope:</b> ${slope.toFixed(6)} ± ${slopeError.toFixed(6)}<br>
+    <b>Intercept:</b> ${intercept.toFixed(6)} ± ${interceptError.toFixed(6)}<br>
+    <b>Fit Equation:</b> y = ${slope.toFixed(6)}x + ${intercept.toFixed(6)}<br>
+    <b>R²:</b> ${r2.toFixed(6)}
+  `;
+
+  const xmin=Math.min(...x);
+  const xmax=Math.max(...x);
+
+  const data=[
+    {
+      x:x,y:y,mode:"markers",
+      type:"scatter",name:"Data"
+    },
+    {
+      x:[xmin,xmax],
+      y:[slope*xmin+intercept,slope*xmax+intercept],
+      mode:"lines",
+      type:"scatter",
+      name:"Linear Fit"
+    }
+  ];
+
+  const dark=document.body.classList.contains("dark");
+
+  Plotly.newPlot("plot",data,{
+    title:"Linear Regression",
+    paper_bgcolor:dark?"#121212":"#ffffff",
+    plot_bgcolor:dark?"#121212":"#ffffff",
+    font:{color:dark?"#e0e0e0":"#000000"},
+    xaxis:{title:document.getElementById("xLabel").value||"X"},
+    yaxis:{title:document.getElementById("yLabel").value||"Y"}
+  },{
+    responsive:true,
+    displaylogo:false,
+    displayModeBar:true
+  });
+}
+
+function downloadPlot(){
+  Plotly.downloadImage("plot",{
+    format:"png",
+    filename:"linear_fit",
+    width:1200,
+    height:800
+  });
+}
+
+function toggleDarkMode(){
+  document.body.classList.toggle("dark");
+  if(document.getElementById("plot").data){ fitData(); }
+}
+</script>
+</body>
+</html>
